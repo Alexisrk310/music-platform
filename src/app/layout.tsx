@@ -25,7 +25,7 @@ export default function RootLayout({
         <MusicProvider>
           <div className="flex h-screen w-full relative">
             <Sidebar />
-            <main className="flex-1 overflow-y-auto pb-32 h-full">
+            <main className="flex-1 overflow-y-auto pb-40 lg:pb-32 h-full lg:pl-72">
               {children}
             </main>
             <Player />

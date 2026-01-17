@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Music, Search, CheckCircle, XCircle, Play, ShieldAlert, Loader2 } from "lucide-react"
+import { Music, Search, CheckCircle, XCircle, Play, ShieldAlert, Loader2, Pause } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { createClient } from "@/lib/supabase"
 import { formatDistanceToNow } from "date-fns"
@@ -13,14 +13,17 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { GenericConfirmationModal } from "@/components/modals/GenericConfirmationModal"
 import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { useMusic } from "@/context/MusicContext"
 
 export default function AdminSongsPage() {
     const [songs, setSongs] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
     const [isModalOpen, setIsModalOpen] = useState(false)
-    const [pendingAction, setPendingAction] = useState<{ id: string, action: 'APPROVED' | 'REJECTED' } | null>(null)
+    const [pendingAction, setPendingAction] = useState<{ id: string, action: 'APPROVED' | 'REJECTED' | 'NOTE' } | null>(null)
     const [actionLoading, setActionLoading] = useState(false)
+    const { currentSong, isPlaying, playSong, pauseSong } = useMusic()
     const supabase = createClient()
 
     const fetchSongs = async () => {
@@ -50,18 +53,33 @@ export default function AdminSongsPage() {
         fetchSongs()
     }, [])
 
-    const handleConfirmAction = async () => {
+    const handleConfirmAction = async (note?: string) => {
         if (!pendingAction) return
         setActionLoading(true)
 
+        const isJustNote = pendingAction.action === 'NOTE'
+        const updateData: any = {}
+
+        if (!isJustNote) {
+            updateData.status = pendingAction.action
+        }
+
+        if (note) {
+            updateData.moderation_note = note
+        }
+
         const { error } = await (supabase as any)
             .from('songs')
-            .update({ status: pendingAction.action })
+            .update(updateData)
             .eq('id', pendingAction.id)
 
         if (!error) {
-            setSongs(prev => prev.filter(s => s.id !== pendingAction.id))
-            toast.success(pendingAction.action === 'APPROVED' ? "Obra aprobada con éxito" : "Obra rechazada")
+            if (!isJustNote) {
+                setSongs(prev => prev.filter(s => s.id !== pendingAction.id))
+                toast.success(pendingAction.action === 'APPROVED' ? "Obra aprobada con éxito" : "Obra rechazada")
+            } else {
+                toast.success("Nota enviada al artista")
+            }
         } else {
             toast.error("Error al procesar la acción")
         }
@@ -71,9 +89,29 @@ export default function AdminSongsPage() {
         setPendingAction(null)
     }
 
-    const triggerAction = (songId: string, action: 'APPROVED' | 'REJECTED') => {
+    const triggerAction = (songId: string, action: 'APPROVED' | 'REJECTED' | 'NOTE') => {
         setPendingAction({ id: songId, action })
         setIsModalOpen(true)
+    }
+
+    const togglePlay = (song: any) => {
+        if (currentSong?.id === song.id && isPlaying) {
+            pauseSong()
+        } else {
+            // Need to match the Song interface in MusicContext
+            const songToPlay = {
+                id: song.id,
+                title: song.title,
+                audio_url: song.audio_url,
+                cover_url: song.cover_url,
+                artist_id: song.artist_id,
+                profiles: {
+                    username: song.profiles?.username || null,
+                    full_name: song.profiles?.full_name || null
+                }
+            }
+            playSong(songToPlay as any)
+        }
     }
 
     const filteredSongs = songs.filter(song =>
@@ -136,8 +174,22 @@ export default function AdminSongsPage() {
                                     ) : (
                                         <Music className="h-10 w-10 text-white/10" />
                                     )}
-                                    <div className="absolute inset-0 bg-violet-platinum/10 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer">
-                                        <Play className="h-8 w-8 text-violet-platinum-light fill-current" />
+                                    <div
+                                        onClick={() => togglePlay(song)}
+                                        className={cn(
+                                            "absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity flex items-center justify-center cursor-pointer",
+                                            currentSong?.id === song.id && isPlaying ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                                        )}
+                                    >
+                                        {currentSong?.id === song.id && isPlaying ? (
+                                            <div className="flex gap-1 h-6 items-end">
+                                                <div className="w-1 bg-violet-platinum animate-[music-bar_0.8s_ease-in-out_infinite]" />
+                                                <div className="w-1 bg-violet-platinum animate-[music-bar_1.2s_ease-in-out_infinite]" />
+                                                <div className="w-1 bg-violet-platinum animate-[music-bar_0.5s_ease-in-out_infinite]" />
+                                            </div>
+                                        ) : (
+                                            <Play className="h-8 w-8 text-white fill-current" />
+                                        )}
                                     </div>
                                 </div>
 
@@ -148,7 +200,8 @@ export default function AdminSongsPage() {
                                             <Badge className="bg-orange-500/10 text-orange-400 border-none font-black text-[10px] py-0 tracking-widest px-2 uppercase">Pendiente</Badge>
                                         </div>
                                         <p className="text-muted-foreground italic font-medium">
-                                            {song.profiles?.full_name || song.profiles?.username || "Artista Desconocido"} •
+                                            {song.profiles?.username || song.profiles?.full_name || "Artista Desconocido"}
+                                            <span className="opacity-60 text-xs ml-2">({song.profiles?.full_name})</span> •
                                             <span className="text-xs opacity-60 ml-2">Álbum: {song.albums?.title || "Sencillo"}</span>
                                         </p>
                                         <div className="flex items-center gap-4 text-xs text-muted-foreground pt-1">
@@ -159,18 +212,22 @@ export default function AdminSongsPage() {
                                     <div className="flex items-center gap-3 w-full md:w-auto">
                                         <Button
                                             onClick={() => triggerAction(song.id, 'APPROVED')}
-                                            variant="outline" className="flex-1 md:flex-none border-white/10 hover:bg-emerald-500/10 hover:text-emerald-400 hover:border-emerald-500/30 font-black transition-all h-11 px-6 rounded-xl uppercase tracking-widest text-[10px]"
+                                            variant="outline" className="flex-1 md:flex-none border-white/5 bg-emerald-500/5 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 font-black transition-all h-11 px-6 rounded-xl uppercase tracking-widest text-[10px]"
                                         >
                                             <CheckCircle className="mr-2 h-4 w-4" /> Aprobar
                                         </Button>
                                         <Button
                                             onClick={() => triggerAction(song.id, 'REJECTED')}
-                                            variant="outline" className="flex-1 md:flex-none border-white/10 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30 font-black transition-all h-11 px-6 rounded-xl uppercase tracking-widest text-[10px]"
+                                            variant="outline" className="flex-1 md:flex-none border-white/5 bg-red-500/5 text-red-500 hover:bg-red-500/20 hover:text-red-400 font-black transition-all h-11 px-6 rounded-xl uppercase tracking-widest text-[10px]"
                                         >
                                             <XCircle className="mr-2 h-4 w-4" /> Rechazar
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-11 w-11 rounded-xl glass hover:bg-white/5 hidden md:flex">
-                                            <ShieldAlert className="h-5 w-5 text-red-400/70" />
+                                        <Button
+                                            onClick={() => triggerAction(song.id, 'NOTE')}
+                                            variant="outline"
+                                            className="h-11 w-11 rounded-xl glass border-white/10 bg-white/5 hover:bg-violet-platinum/20 text-white/40 hover:text-violet-platinum-light transition-all"
+                                        >
+                                            <ShieldAlert className="h-5 w-5" />
                                         </Button>
                                     </div>
                                 </div>
@@ -193,14 +250,33 @@ export default function AdminSongsPage() {
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 onConfirm={handleConfirmAction}
-                title={pendingAction?.action === 'APPROVED' ? "¿Aprobar Obra?" : "¿Rechazar Obra?"}
-                description={pendingAction?.action === 'APPROVED'
-                    ? "Esta pista será visible para toda la comunidad de Violet Platinum."
-                    : "Esta pista será devuelta al artista para su revisión."}
-                confirmText={pendingAction?.action === 'APPROVED' ? "APROBAR" : "RECHAZAR"}
-                variant={pendingAction?.action === 'APPROVED' ? 'default' : 'destructive'}
+                title={
+                    pendingAction?.action === 'APPROVED' ? "¿Aprobar Obra?" :
+                        pendingAction?.action === 'REJECTED' ? "¿Rechazar Obra?" : "Enviar Nota"
+                }
+                description={
+                    pendingAction?.action === 'APPROVED' ? "Esta pista será visible para toda la comunidad." :
+                        pendingAction?.action === 'REJECTED' ? "Se notificará al artista sobre el rechazo." :
+                            "Escribe un mensaje para el artista sin cambiar el estado de la pista."
+                }
+                confirmText={
+                    pendingAction?.action === 'APPROVED' ? "APROBAR" :
+                        pendingAction?.action === 'REJECTED' ? "RECHAZAR" : "ENVIAR"
+                }
+                variant={
+                    pendingAction?.action === 'REJECTED' ? 'destructive' :
+                        pendingAction?.action === 'NOTE' ? 'info' : 'default'
+                }
+                showNoteInput={pendingAction?.action === 'REJECTED' || pendingAction?.action === 'NOTE'}
                 loading={actionLoading}
             />
+
+            <style jsx global>{`
+                @keyframes music-bar {
+                    0%, 100% { height: 4px; }
+                    50% { height: 20px; }
+                }
+            `}</style>
         </div>
     )
 }

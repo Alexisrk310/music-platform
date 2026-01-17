@@ -13,19 +13,24 @@ import { MoreHorizontal, ListMusic, Share2, Info, User, Disc } from "lucide-reac
 import { AddToPlaylistModal } from "@/components/modals/PlaylistModals"
 import { ShareModal } from "@/components/modals/ShareModal"
 import { useRouter } from "next/navigation"
+import { useMusic } from "@/context/MusicContext"
 
 interface Song {
     id: string
     title: string
+    audio_url?: string
+    cover_url?: string | null
     artist_id?: string
     profiles?: {
         username: string | null
+        full_name?: string | null
     }
 }
 
 export function SongActionDropdown({ song, children }: { song: Song, children?: React.ReactNode }) {
     const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false)
     const [isShareModalOpen, setIsShareModalOpen] = useState(false)
+    const { addToQueue } = useMusic()
     const router = useRouter()
 
     return (
@@ -42,11 +47,21 @@ export function SongActionDropdown({ song, children }: { song: Song, children?: 
                     <DropdownMenuLabel className="px-3 pb-2 text-[10px] font-black uppercase tracking-widest text-white/30">Opciones de Pista</DropdownMenuLabel>
 
                     <DropdownMenuItem
-                        onClick={() => setIsPlaylistModalOpen(true)}
+                        onClick={() => addToQueue(song as any)}
                         className="flex items-center gap-3 px-3 py-3 rounded-xl focus:bg-violet-platinum/20 focus:text-violet-platinum-light cursor-pointer group transition-all"
                     >
                         <div className="h-8 w-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-violet-platinum/20 transition-colors">
                             <ListMusic className="h-4 w-4" />
+                        </div>
+                        <span className="font-bold text-sm">Añadir a la cola</span>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem
+                        onClick={() => setIsPlaylistModalOpen(true)}
+                        className="flex items-center gap-3 px-3 py-3 rounded-xl focus:bg-white/10 cursor-pointer group transition-all"
+                    >
+                        <div className="h-8 w-8 rounded-lg bg-white/5 flex items-center justify-center group-hover:bg-white/10 transition-colors">
+                            <Disc className="h-4 w-4" />
                         </div>
                         <span className="font-bold text-sm">Añadir a Playlist</span>
                     </DropdownMenuItem>

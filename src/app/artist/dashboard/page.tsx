@@ -4,17 +4,23 @@ import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Play, TrendingUp, Users, Music as MusicIcon, MoreHorizontal, Edit, Trash2, Plus } from "lucide-react"
+import { Play, TrendingUp, Users, Music as MusicIcon, Edit, Trash2, Plus, MessageSquare } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import Link from "next/link"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
+import { cn } from "@/lib/utils"
+import { toast } from "sonner"
+import { SongEditModal } from "@/components/modals/SongEditModal"
 
 export default function ArtistDashboard() {
     const [isLoading, setIsLoading] = useState(true)
     const [stats, setStats] = useState<any[]>([])
     const [myTracks, setMyTracks] = useState<any[]>([])
+    const [pendingEdits, setPendingEdits] = useState<any[]>([])
     const [user, setUser] = useState<any>(null)
+    const [editingSong, setEditingSong] = useState<any>(null)
+    const [editModalOpen, setEditModalOpen] = useState(false)
     const supabase = createClient()
 
     useEffect(() => {
@@ -31,8 +37,16 @@ export default function ArtistDashboard() {
                     .eq('artist_id', user.id)
                     .order('created_at', { ascending: false })
 
+                // Fetch pending edits
+                const { data: editsData } = await supabase
+                    .from('song_edits')
+                    .select('*')
+                    .eq('artist_id', user.id)
+                    .eq('status', 'PENDING')
+
                 const tracks = tracksData || []
                 setMyTracks(tracks)
+                setPendingEdits(editsData || [])
 
                 // Calculate Stats
                 const totalPlays = tracks.reduce((acc, curr: any) => acc + (curr.plays_count || 0), 0)
@@ -44,12 +58,64 @@ export default function ArtistDashboard() {
                     { label: "Pistas Totales", value: totalSongs.toString(), icon: MusicIcon, color: "text-emerald-400" },
                     { label: "Crecimiento", value: "+0%", icon: TrendingUp, color: "text-orange-400" },
                 ])
+
+                // Realtime subscription
+                const channel = supabase
+                    .channel('artist_content_changes')
+                    .on(
+                        'postgres_changes',
+                        {
+                            event: '*',
+                            schema: 'public',
+                            table: 'songs',
+                            filter: `artist_id=eq.${user.id}`,
+                        },
+                        (payload) => {
+                            if (payload.eventType === 'UPDATE') {
+                                const updatedTrack = payload.new as any
+                                setMyTracks(prev => prev.map(t => t.id === updatedTrack.id ? updatedTrack : t))
+
+                                if (updatedTrack.status === 'APPROVED') {
+                                    toast.success(`¡"${updatedTrack.title}" ha sido aprobada!`)
+                                } else if (updatedTrack.status === 'REJECTED') {
+                                    toast.error(`"${updatedTrack.title}" ha sido rechazada. Revisa la nota del moderador.`)
+                                }
+                            } else if (payload.eventType === 'INSERT') {
+                                setMyTracks(prev => [payload.new, ...prev])
+                            }
+                        }
+                    )
+                    // Listen for changes in song_edits too
+                    .on(
+                        'postgres_changes',
+                        {
+                            event: '*',
+                            schema: 'public',
+                            table: 'song_edits',
+                            filter: `artist_id=eq.${user.id}`,
+                        },
+                        (payload) => {
+                            // Refresh edits
+                            supabase
+                                .from('song_edits')
+                                .select('*')
+                                .eq('artist_id', user.id)
+                                .eq('status', 'PENDING')
+                                .then(({ data }) => setPendingEdits(data || []))
+                        }
+                    )
+                    .subscribe()
             }
             setIsLoading(false)
         }
 
         fetchDashboardData()
     }, [])
+
+    const handleEditClick = (song: any) => {
+        setEditingSong(song)
+        setEditModalOpen(true)
+    }
 
     if (isLoading) return <ArtistDashboardLoadingPlaceholder />
 
@@ -98,44 +164,67 @@ export default function ArtistDashboard() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
-                                {myTracks.map((track) => (
-                                    <tr key={track.id} className="hover:bg-white/2 transition-colors group">
-                                        <td className="px-6 py-5">
-                                            <div className="flex items-center gap-4">
-                                                <div className="h-12 w-12 rounded-lg bg-white/5 overflow-hidden border border-white/10">
-                                                    {track.cover_url ? (
-                                                        <img src={track.cover_url} className="h-full w-full object-cover" />
-                                                    ) : (
-                                                        <div className="h-full w-full flex items-center justify-center">
-                                                            <MusicIcon className="h-5 w-5 text-white/10" />
-                                                        </div>
-                                                    )}
+                                {myTracks.map((track) => {
+                                    const pendingEdit = pendingEdits.find(e => e.song_id === track.id)
+                                    return (
+                                        <tr key={track.id} className="hover:bg-white/2 transition-colors group">
+                                            <td className="px-6 py-5">
+                                                <div className="flex items-center gap-4">
+                                                    <div className="h-12 w-12 rounded-lg bg-white/5 overflow-hidden border border-white/10 relative">
+                                                        {track.cover_url ? (
+                                                            <img src={track.cover_url} className="h-full w-full object-cover" />
+                                                        ) : (
+                                                            <div className="h-full w-full flex items-center justify-center">
+                                                                <MusicIcon className="h-5 w-5 text-white/10" />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex flex-col">
+                                                        <span className="font-bold text-lg group-hover:text-violet-platinum-light transition-colors">{track.title}</span>
+                                                        {track.moderation_note && (
+                                                            <span className="text-xs text-violet-platinum-light/80 mt-1 flex items-center gap-1.5 bg-violet-platinum/5 px-2 py-0.5 rounded-full w-fit border border-violet-platinum/10">
+                                                                <MessageSquare className="h-3 w-3" /> Note: {track.moderation_note}
+                                                            </span>
+                                                        )}
+                                                        {pendingEdit && (
+                                                            <span className="text-xs text-blue-400 mt-1 flex items-center gap-1.5">
+                                                                <Edit className="h-3 w-3" /> Edición Pendiente
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                                <span className="font-bold text-lg group-hover:text-violet-platinum-light transition-colors">{track.title}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-5">
-                                            <Badge className={
-                                                track.status === "APPROVED" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 px-3 py-1" :
-                                                    track.status === "REJECTED" ? "bg-red-500/10 text-red-400 border-red-500/20 px-3 py-1" :
-                                                        "bg-orange-500/10 text-orange-400 border-orange-500/20 px-3 py-1"
-                                            }>
-                                                {track.status === "APPROVED" ? "Aprobada" :
-                                                    track.status === "REJECTED" ? "Rechazada" : "Pendiente"}
-                                            </Badge>
-                                        </td>
-                                        <td className="px-6 py-5 font-mono text-base text-white/60">{track.plays_count.toLocaleString()}</td>
-                                        <td className="px-6 py-5 text-muted-foreground text-sm font-medium italic">
-                                            {new Date(track.created_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                        </td>
-                                        <td className="px-6 py-5 text-right">
-                                            <div className="flex items-center justify-end gap-3">
-                                                <Button variant="ghost" size="icon" className="h-10 w-10 hover:bg-white/10 rounded-xl transition-all"><Edit className="h-5 w-5" /></Button>
-                                                <Button variant="ghost" size="icon" className="h-10 w-10 hover:text-red-400 hover:bg-red-400/5 rounded-xl transition-all"><Trash2 className="h-5 w-5" /></Button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                            <td className="px-6 py-5">
+                                                <Badge className={cn(
+                                                    "px-3 py-1 border-none font-bold",
+                                                    track.status === "APPROVED" ? "bg-emerald-500/10 text-emerald-400" :
+                                                        track.status === "REJECTED" ? "bg-red-500/10 text-red-400 animate-pulse" :
+                                                            "bg-orange-500/10 text-orange-400"
+                                                )}>
+                                                    {track.status === "APPROVED" ? "Aprobada" :
+                                                        track.status === "REJECTED" ? "Rechazada" : "Pendiente"}
+                                                </Badge>
+                                            </td>
+                                            <td className="px-6 py-5 font-mono text-base text-white/60">{track.plays_count.toLocaleString()}</td>
+                                            <td className="px-6 py-5 text-muted-foreground text-sm font-medium italic">
+                                                {new Date(track.created_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                            </td>
+                                            <td className="px-6 py-5 text-right">
+                                                <div className="flex items-center justify-end gap-3">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="h-10 w-10 hover:bg-white/10 rounded-xl transition-all"
+                                                        onClick={() => handleEditClick(track)}
+                                                    >
+                                                        <Edit className="h-5 w-5" />
+                                                    </Button>
+                                                    <Button variant="ghost" size="icon" className="h-10 w-10 hover:text-red-400 hover:bg-red-400/5 rounded-xl transition-all"><Trash2 className="h-5 w-5" /></Button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -148,6 +237,13 @@ export default function ArtistDashboard() {
                     />
                 )}
             </div>
+
+            <SongEditModal
+                isOpen={editModalOpen}
+                onClose={() => setEditModalOpen(false)}
+                song={editingSong}
+                pendingEdit={editingSong ? pendingEdits.find(e => e.song_id === editingSong.id) : null}
+            />
         </div>
     )
 }

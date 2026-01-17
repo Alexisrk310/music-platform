@@ -18,7 +18,7 @@ import { ShareModal } from "@/components/modals/ShareModal"
 import { SongActionDropdown } from "@/components/music/SongActionDropdown"
 
 export default function SongClientPage({ song, isPubliclyVisible }: { song: any, isPubliclyVisible: boolean }) {
-    const { playSong, pauseSong, isPlaying, toggleLike, isLiked } = useMusic()
+    const { currentSong, playSong, pauseSong, isPlaying, toggleLike, isLiked } = useMusic()
     const waveformRef = useRef<HTMLDivElement>(null)
     const wavesurfer = useRef<WaveSurfer | null>(null)
     const [localIsPlaying, setLocalIsPlaying] = useState(false)
@@ -49,7 +49,7 @@ export default function SongClientPage({ song, isPubliclyVisible }: { song: any,
                 container: waveformRef.current,
                 waveColor: "rgba(255, 255, 255, 0.1)",
                 progressColor: "#6F63F6",
-                cursorColor: "#22D3EE",
+                cursorColor: "#9F94FF",
                 barWidth: 3,
                 barRadius: 4,
                 height: 120,
@@ -69,17 +69,26 @@ export default function SongClientPage({ song, isPubliclyVisible }: { song: any,
         fetchComments()
     }, [song.id])
 
-    // Sync with global isPlaying state ONLY if this is the current song
-    // Actually, on the track page, we want it to control the global player
     const handleTogglePlay = () => {
-        if (localIsPlaying) {
+        if (currentSong?.id === song.id && isPlaying) {
             pauseSong()
-            wavesurfer.current?.pause()
         } else {
             playSong(song)
-            wavesurfer.current?.play()
         }
     }
+
+    // Sync local waveform play state with global one ONLY if this is the current song
+    useEffect(() => {
+        if (currentSong?.id === song.id && wavesurfer.current) {
+            if (isPlaying) {
+                wavesurfer.current.play()
+            } else {
+                wavesurfer.current.pause()
+            }
+        } else {
+            wavesurfer.current?.pause()
+        }
+    }, [isPlaying, currentSong?.id, song.id])
 
     const handlePostComment = async () => {
         if (!commentText.trim()) return
@@ -120,7 +129,7 @@ export default function SongClientPage({ song, isPubliclyVisible }: { song: any,
                 {/* Background Layer */}
                 <div className="absolute inset-0 z-0">
                     <img
-                        src={song.cover_url || "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17"}
+                        src={song.cover_url || "/placeholder-song.svg"}
                         alt="Background"
                         className="h-full w-full object-cover scale-110 blur-[100px] opacity-30 grayscale-[0.3]"
                     />
@@ -131,7 +140,7 @@ export default function SongClientPage({ song, isPubliclyVisible }: { song: any,
                     {/* Hero Art */}
                     <div className="relative h-96 w-96 rounded-[3rem] overflow-hidden shadow-[0_40px_100px_rgba(0,0,0,0.6)] border border-white/5 flex-shrink-0 group">
                         <img
-                            src={song.cover_url || "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17"}
+                            src={song.cover_url || "/placeholder-song.svg"}
                             alt="Cover Art"
                             className="h-full w-full object-cover transition-transform duration-1000 group-hover:scale-110"
                         />
@@ -161,7 +170,7 @@ export default function SongClientPage({ song, isPubliclyVisible }: { song: any,
                                 onClick={handleTogglePlay}
                                 className="h-24 w-24 rounded-full bg-white text-black hover:scale-110 transition-all duration-300 shadow-[0_15px_40px_rgba(255,255,255,0.2)] group"
                             >
-                                {localIsPlaying ?
+                                {currentSong?.id === song.id && isPlaying ?
                                     <Pause className="h-10 w-10 fill-current" /> :
                                     <Play className="h-10 w-10 fill-current translate-x-1" />
                                 }

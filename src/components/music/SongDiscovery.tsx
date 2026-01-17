@@ -12,6 +12,7 @@ interface Song {
     audio_url: string
     cover_url: string | null
     artist_id: string
+    duration: number | null
     profiles: {
         username: string | null
         full_name: string | null
@@ -33,14 +34,23 @@ export function SongDiscovery({ songs }: { songs: Song[] }) {
     }
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 h-auto lg:h-[600px]">
-            {/* Main Featured Card */}
-            <div className="md:col-span-12 lg:col-span-6 group relative rounded-[2.5rem] overflow-hidden shadow-2xl border border-white/5 cursor-pointer" onClick={() => playSong(songs[0])}>
-                <img
-                    src={songs[0].cover_url || "https://images.unsplash.com/photo-1470225620780-dba8ba36b745"}
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                    alt="Main Feature"
-                />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Main Highlighted Song */}
+            <div
+                onClick={() => playSong(songs[0])}
+                className="lg:col-span-5 min-h-[500px] relative group cursor-pointer overflow-hidden rounded-[3rem] shadow-2xl border border-white/10 hover:border-violet-platinum/30 transition-all duration-700 z-10">
+                {songs[0].cover_url ? (
+                    <img
+                        src={songs[0].cover_url}
+                        className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                        alt="Main Feature"
+                        loading="eager"
+                    />
+                ) : (
+                    <div className="absolute inset-0 bg-gradient-to-br from-violet-platinum/20 to-zinc-900 flex items-center justify-center">
+                        <Music className="h-24 w-24 text-white/20" />
+                    </div>
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent opacity-80" />
                 <div className="absolute bottom-10 left-10 right-10 flex items-end justify-between">
                     <div className="space-y-2">
@@ -54,15 +64,21 @@ export function SongDiscovery({ songs }: { songs: Song[] }) {
             </div>
 
             {/* Secondary Grid */}
-            <div className="md:col-span-12 lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-8">
+            <div className="md:col-span-12 lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8">
                 {songs.slice(1, 4).map((song) => (
                     <div
                         key={song.id}
-                        className="glass-dark rounded-[2.5rem] p-6 space-y-6 hover:bg-white/5 transition-all duration-500 group border border-white/5 hover:border-violet-platinum/30 shadow-xl flex flex-col justify-between cursor-pointer"
                         onClick={() => playSong(song)}
+                        className="relative group overflow-hidden rounded-[2rem] glass-dark p-6 hover:bg-white/5 transition-all duration-500 cursor-pointer border border-transparent hover:border-violet-platinum/20 z-0 shadow-xl flex flex-col justify-between"
                     >
                         <div className="relative aspect-square rounded-[2rem] overflow-hidden shadow-2xl">
-                            <img src={song.cover_url || "https://images.unsplash.com/photo-1493225255756-d9584f8606e9"} alt={song.title} className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700" />
+                            {song.cover_url ? (
+                                <img src={song.cover_url} alt={song.title} className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700" loading="lazy" />
+                            ) : (
+                                <div className="h-full w-full bg-gradient-to-br from-violet-platinum/20 to-zinc-900 flex items-center justify-center">
+                                    <Music className="h-12 w-12 text-white/20" />
+                                </div>
+                            )}
                             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[4px]">
                                 <div className="h-14 w-14 rounded-full bg-white/10 border border-white/20 flex items-center justify-center scale-75 group-hover:scale-100 transition-all duration-300">
                                     <Play className="h-6 w-6 text-white fill-current translate-x-0.5" />
